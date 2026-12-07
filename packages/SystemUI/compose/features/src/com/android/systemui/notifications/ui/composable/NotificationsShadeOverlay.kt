@@ -1,0 +1,396 @@
+/*
+ * Copyright (C) 2024 The Android Open Source Project
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *      http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+package com.android.systemui.notifications.ui.composable
+
+import android.database.ContentObserver
+import android.os.Handler
+import android.os.Looper
+import android.provider.Settings
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.focusable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.blur
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.dimensionResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.paneTitle
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
+import com.android.compose.animation.scene.ContentScope
+import com.android.compose.animation.scene.ElementKey
+import com.android.compose.animation.scene.UserAction
+import com.android.compose.animation.scene.UserActionResult
+import com.android.compose.animation.scene.content.state.TransitionState
+import com.android.compose.lifecycle.DisposableEffectWithLifecycle
+import com.android.compose.lifecycle.LaunchedEffectWithLifecycle
+import com.android.internal.jank.InteractionJankMonitor
+import com.android.systemui.penguin.isPullingOverlay
+import com.android.systemui.clocks.ClockStyle
+import com.android.systemui.dagger.SysUISingleton
+import com.android.systemui.keyguard.ui.composable.elements.LockscreenElements
+import com.android.systemui.lifecycle.rememberViewModel
+import com.android.systemui.media.remedia.ui.compose.Media
+import com.android.systemui.media.remedia.ui.compose.MediaPresentationStyle
+import com.android.systemui.notifications.intelligence.rules.shared.NmContextualDisplayLaunch
+import com.android.systemui.notifications.intelligence.rules.ui.viewmodel.NotificationRulesParentViewModel
+import com.android.systemui.notifications.ui.viewmodel.NotificationsShadeOverlayActionsViewModel
+import com.android.systemui.notifications.ui.viewmodel.NotificationsShadeOverlayContentViewModel
+import com.android.systemui.penguin.CosFeature
+import com.android.systemui.penguin.CosShadeSwitch
+import com.android.systemui.penguin.panelSwitchAlpha
+import com.android.systemui.penguin.rememberCosFeature
+import com.android.systemui.penguin.slideSwitchAlpha
+import com.android.systemui.plugins.keyguard.ui.composable.elements.LockscreenElementKeys
+import com.android.systemui.res.R
+import com.android.systemui.scene.session.ui.composable.SaveableSession
+import com.android.systemui.scene.shared.model.Overlays
+import com.android.systemui.scene.ui.composable.LocalSceneContainerPreloadedResources
+import com.android.systemui.scene.ui.composable.Overlay
+import com.android.systemui.shade.ui.composable.ChipHighlightModel
+import com.android.systemui.shade.ui.composable.LocalCosSwitchMotion
+import com.android.systemui.shade.ui.composable.isTabletPanelSwitch
+import com.android.systemui.shade.ui.composable.OverlayShade
+import com.android.systemui.shade.ui.composable.OverlayShadeHeader
+import com.android.systemui.statusbar.notification.stack.NotificationStackScrollLayout
+import com.android.systemui.statusbar.notification.stack.ui.view.NotificationScrollView
+import dagger.Lazy
+import javax.inject.Inject
+import kotlinx.coroutines.flow.Flow
+
+@SysUISingleton
+class NotificationsShadeOverlay
+@Inject
+constructor(
+    private val actionsViewModelFactory: NotificationsShadeOverlayActionsViewModel.Factory,
+    private val contentViewModelFactory: NotificationsShadeOverlayContentViewModel.Factory,
+    private val notificationRulesParentViewModelFactory: NotificationRulesParentViewModel.Factory,
+    private val lockscreenElements: LockscreenElements,
+    private val shadeSession: SaveableSession,
+    private val stackScrollView: Lazy<NotificationScrollView>,
+    private val jankMonitor: InteractionJankMonitor,
+) : Overlay {
+    override val key = Overlays.NotificationsShade
+
+    private val actionsViewModel: NotificationsShadeOverlayActionsViewModel by lazy {
+        actionsViewModelFactory.create()
+    }
+
+    override val userActions: Flow<Map<UserAction, UserActionResult>> = actionsViewModel.actions
+
+    // Composed only while shown, or beside COS Quick Settings so switching to it is instant.
+    override val alwaysCompose: Boolean = true
+
+    override suspend fun activate(): Nothing {
+        actionsViewModel.activate()
+    }
+
+    @Composable
+    override fun ContentScope.Content(modifier: Modifier) {
+        val cosShade = rememberCosFeature(CosFeature.Shade)
+        val quickSettingsShown by
+            remember(layoutState) {
+                derivedStateOf {
+                    Overlays.QuickSettingsShade in layoutState.currentOverlays &&
+                        !layoutState.isPullingOverlay(Overlays.QuickSettingsShade)
+                }
+            }
+        if (!isAlwaysComposedContentVisible() && !(cosShade && quickSettingsShown)) return
+        val notificationStackPadding =
+            dimensionResource(id = R.dimen.notification_side_paddings_dual)
+
+        val viewModel =
+            rememberViewModel("NotificationsShadeOverlay-viewModel") {
+                contentViewModelFactory.create()
+            }
+        val placeholderViewModel =
+            rememberViewModel("NotificationsShadeOverlay-notifPlaceholderViewModel") {
+                viewModel.notificationsPlaceholderViewModelFactory.create(
+                    Overlays.NotificationsShade
+                )
+            }
+        val notificationRulesParentViewModel =
+            if (NmContextualDisplayLaunch.isEnabled) {
+                rememberViewModel("NotificationsShadeOverlay-notifRulesParentViewModel") {
+                    notificationRulesParentViewModelFactory.create()
+                }
+            } else {
+                null
+            }
+
+        DisposableEffectWithLifecycle(Unit) {
+            onDispose { viewModel.onShadeOverlayBoundsChanged(null) }
+        }
+
+        val isFullWidth = LocalSceneContainerPreloadedResources.current.isFullWidthShade
+        val customClock = secureIntSetting(ClockStyle.CLOCK_STYLE_KEY, 0) != 0
+
+        val targetBlurRadiusPx: Float by
+            remember(layoutState) {
+                derivedStateOf { viewModel.calculateTargetBlurRadius(layoutState.transitionState) }
+            }
+        val animatedBlurRadiusPx: Float by
+            animateFloatAsState(targetValue = targetBlurRadiusPx, label = "NSOverlay-blurRadius")
+
+        OverlayShade(
+            panelElement = NotificationsShade.Elements.Panel,
+            alignmentOnWideScreens = viewModel.alignmentOnWideScreens,
+            statusBarHeightPx = viewModel.statusBarHeightPx,
+            enableTransparency = viewModel.isTransparencyEnabled,
+            cosPanel = rememberCosFeature(CosFeature.Shade),
+            // Without shade blur, the notifications sit on the AOSP dual tone over the panel.
+            solidTone =
+                androidx.compose.ui.graphics.Color(
+                    com.android.systemui.shade.ui.ShadeColors.notificationScrim(
+                        androidx.compose.ui.platform.LocalContext.current,
+                        blurSupported = false,
+                    )
+                ),
+            modifier = modifier.blur(with(LocalDensity.current) { animatedBlurRadiusPx.toDp() }),
+            onScrimClicked = viewModel::onScrimClicked,
+            onBackgroundPlaced = { bounds, _, _ -> viewModel.onShadeOverlayBoundsChanged(bounds) },
+            header = {
+                if (viewModel.showHeader) {
+                    val headerViewModel =
+                        rememberViewModel("NotificationsShadeOverlayHeader") {
+                            viewModel.shadeHeaderViewModelFactory.create()
+                        }
+                    OverlayShadeHeader(
+                        viewModel = headerViewModel,
+                        notificationsHighlight = ChipHighlightModel.Strong,
+                        quickSettingsHighlight = headerViewModel.inactiveChipHighlight,
+                        // The lock screen clock takes its colour from the wallpaper, which only
+                        // reads over the see-through shade; on the solid panel (shade blur off)
+                        // the header shows its own themed clock instead.
+                        showClock = !isFullWidth || customClock || !viewModel.isTransparencyEnabled,
+                        modifier = Modifier.element(NotificationsShade.Elements.StatusBar),
+                    )
+                }
+            },
+        ) {
+            val focusRequester = remember { FocusRequester() }
+
+            LaunchedEffectWithLifecycle(focusRequester) {
+                // Request focus on the content's column without user interaction so that the user
+                // can press the tab key once to enter the notification area. Without this line, the
+                // user has to tab through unrelated views of the higher view hierarchy level.
+                focusRequester.requestFocus()
+            }
+
+            val accessibilityTitle = stringResource(R.string.accessibility_desc_notification_shade)
+
+            Column(
+                modifier =
+                    Modifier.focusRequester(focusRequester).focusable().semantics {
+                        paneTitle = accessibilityTitle
+                    }
+            ) {
+                if (isFullWidth && !customClock && viewModel.isTransparencyEnabled) {
+                    Box(
+                        Modifier.padding(
+                            start = notificationStackPadding,
+                            end = notificationStackPadding,
+                            bottom = 8.dp,
+                        )
+                    ) {
+                        with(lockscreenElements) {
+                            LockscreenElement(
+                                LockscreenElementKeys.Clock.Small,
+                                Modifier.height(88.dp),
+                            )
+                        }
+                    }
+                }
+
+                val stackScrollView = stackScrollView.get()
+                if (rememberCosFeature(CosFeature.Shade)) {
+                    // The cards cascade in and out with the shade, following the finger.
+                    LaunchedEffect(layoutState, stackScrollView) {
+                        snapshotFlow {
+                                val transition = layoutState.currentTransition
+                                when {
+                                    transition == null || transition.key == CosShadeSwitch -> 1f
+                                    transition.toContent == Overlays.NotificationsShade ->
+                                        transition.progress
+                                    transition.fromContent == Overlays.NotificationsShade ->
+                                        1f - transition.progress
+                                    else -> 1f
+                                }.coerceIn(0f, 1f)
+                            }
+                            .collect { stackScrollView.revealWithShade(it) }
+                    }
+                    DisposableEffect(stackScrollView) {
+                        onDispose { stackScrollView.revealWithShade(1f) }
+                    }
+                }
+                val switchMotion = LocalCosSwitchMotion.current
+                if (switchMotion != null) {
+                    LaunchedEffect(switchMotion, stackScrollView) {
+                        snapshotFlow { if (switchMotion.active) switchMotion.offset else 0f }
+                            .collect { stackScrollView.moveWithCosSwitch(it) }
+                    }
+                    DisposableEffect(stackScrollView) {
+                        onDispose { stackScrollView.moveWithCosSwitch(0f) }
+                    }
+                }
+                // The stack is a view outside the panel element, so it takes the panel's switch
+                // fade itself: a cross-fade between side-by-side tablet panels, a fade with the
+                // slide on phones.
+                val tabletSwitch = isTabletPanelSwitch()
+                LaunchedEffect(layoutState, stackScrollView, tabletSwitch) {
+                    snapshotFlow {
+                            val transition =
+                                layoutState.currentTransition
+                                    as? TransitionState.Transition.ReplaceOverlay
+                            if (transition?.key != CosShadeSwitch) {
+                                1f
+                            } else {
+                                val leaving = transition.fromContent == Overlays.NotificationsShade
+                                if (tabletSwitch) {
+                                    panelSwitchAlpha(leaving, transition.progress)
+                                } else {
+                                    slideSwitchAlpha(leaving, transition.progress)
+                                }
+                            }
+                        }
+                        .collect { stackScrollView.fadeWithCosSwitch(it) }
+                }
+                DisposableEffect(stackScrollView) {
+                    onDispose { stackScrollView.fadeWithCosSwitch(1f) }
+                }
+                // Lunaris bows every card by its depth while the panels slide past each other.
+                LaunchedEffect(layoutState, stackScrollView, tabletSwitch) {
+                    snapshotFlow {
+                            val transition =
+                                layoutState.currentTransition
+                                    as? TransitionState.Transition.ReplaceOverlay
+                            if (tabletSwitch || transition?.key != CosShadeSwitch) {
+                                -1f to false
+                            } else {
+                                val fromNotifications =
+                                    transition.fromContent == Overlays.NotificationsShade
+                                val progress = transition.progress.coerceIn(0f, 1f)
+                                (if (fromNotifications) progress else 1f - progress) to
+                                    !fromNotifications
+                            }
+                        }
+                        .collect { (progress, fromQs) ->
+                            stackScrollView.bowWithCosSwitch(progress, fromQs)
+                        }
+                }
+                DisposableEffect(stackScrollView) {
+                    onDispose { stackScrollView.bowWithCosSwitch(-1f, false) }
+                }
+                ScrollingNotificationPanel(
+                    tag = "NotifShadeOverlay",
+                    shadeSession = shadeSession,
+                    stackScrollView = stackScrollView,
+                    viewModel = placeholderViewModel,
+                    notificationRulesParentViewModel = notificationRulesParentViewModel,
+                    jankMonitor = jankMonitor,
+                    shouldPunchHoleBehindScrim = false,
+                    isTransparencyEnabled = viewModel.isTransparencyEnabled,
+                    stackTopPadding = notificationStackPadding,
+                    stackBottomPadding = { notificationStackPadding },
+                    aboveNotifications = { modifier ->
+                        if (viewModel.showMedia) {
+                            Element(
+                                key = Media.Elements.MediaCarousel,
+                                modifier = modifier.padding(horizontal = notificationStackPadding),
+                            ) {
+                                Media(
+                                    viewModelFactory = viewModel.mediaViewModelFactory,
+                                    presentationStyle = MediaPresentationStyle.Default,
+                                    behavior = viewModel.mediaUiBehavior,
+                                    onDismissed = viewModel::onMediaSwipeToDismiss,
+                                    location = Media.Location.SHADE,
+                                )
+                            }
+                        }
+                    },
+                    shouldDrawScrimBackground = false,
+                    modifier =
+                        Modifier.fillMaxWidth().focusProperties {
+                            // The `ScrollingNotificationPanel` is a compose placeholder. Therefore,
+                            // focus on the view that actually shows notifications.
+                            onEnter = { stackScrollView.asView().requestFocus() }
+                        },
+                )
+            }
+        }
+    }
+}
+
+object NotificationsShade {
+    object Elements {
+        val Panel = ElementKey("NotificationsShadeOverlayPanel")
+        val StatusBar = ElementKey("NotificationsShadeOverlayStatusBar")
+    }
+}
+
+@Composable
+private fun secureIntSetting(key: String, default: Int): Int {
+    val resolver = LocalContext.current.contentResolver
+    var value by remember(key) { mutableStateOf(Settings.Secure.getInt(resolver, key, default)) }
+    DisposableEffect(resolver, key) {
+        val observer =
+            object : ContentObserver(Handler(Looper.getMainLooper())) {
+                override fun onChange(selfChange: Boolean) {
+                    value = Settings.Secure.getInt(resolver, key, default)
+                }
+            }
+        resolver.registerContentObserver(Settings.Secure.getUriFor(key), false, observer)
+        onDispose { resolver.unregisterContentObserver(observer) }
+    }
+    return value
+}
+
+private fun NotificationScrollView.fadeWithCosSwitch(alpha: Float) {
+    (asView() as? NotificationStackScrollLayout)?.setCosSwitchAlpha(alpha)
+}
+
+private fun NotificationScrollView.bowWithCosSwitch(progress: Float, fromQs: Boolean) {
+    val view = asView()
+    (view as? NotificationStackScrollLayout)?.setCosSwitchArc(progress, fromQs, view.width)
+}
+
+private fun NotificationScrollView.revealWithShade(reveal: Float) {
+    (asView() as? NotificationStackScrollLayout)?.setShadeReveal(reveal)
+}
+
+private fun NotificationScrollView.moveWithCosSwitch(x: Float) {
+    val view = asView()
+    if (view is NotificationStackScrollLayout) view.setCosSwitchTranslation(x)
+    else view.translationX = x
+}

@@ -1,0 +1,74 @@
+/*
+ * Copyright (C) 2026 The PenguinOS Project
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+package com.android.systemui.penguin
+
+import androidx.compose.foundation.OverscrollFactory
+import androidx.compose.runtime.Composable
+import com.android.compose.animation.scene.ObservableTransitionState
+import com.android.compose.animation.scene.OverlayKey
+import com.android.compose.animation.scene.SceneTransitionLayoutState
+import com.android.compose.animation.scene.content.state.TransitionState
+import com.android.compose.animation.scene.SceneTransitionsBuilder
+import com.android.compose.animation.scene.TransitionBuilder
+import com.android.compose.animation.scene.TransitionKey
+
+val CosShadeSwitch = TransitionKey("CosShadeSwitch")
+
+fun ObservableTransitionState.isCosShadeSwitch(): Boolean =
+    this is ObservableTransitionState.Transition && key == CosShadeSwitch
+
+/**
+ * Whether [overlay] is being pulled open or closed. The COS panel beside it is not composed then,
+ * so each frame of the pull lays out one panel rather than both.
+ */
+fun SceneTransitionLayoutState.isPullingOverlay(overlay: OverlayKey): Boolean =
+    (currentTransition as? TransitionState.Transition.ShowOrHideOverlay)?.overlay == overlay
+
+/** Part of a tablet panel switch over which the panel being left fades out. */
+const val PANEL_SWITCH_FADE_OUT_END = 0.5f
+
+/** Part of a tablet panel switch after which the panel switched to fades in. */
+const val PANEL_SWITCH_FADE_IN_START = 0.3f
+
+/**
+ * Alpha of a phone panel at [progress] of a sliding switch it is [leaving] or switching to:
+ * Lunaris' smoothstep cross-fade over the whole switch (LunarisQsMotion.panelSwipeAlpha).
+ */
+fun slideSwitchAlpha(leaving: Boolean, progress: Float): Float =
+    lunarisSwitchAlpha(leaving, progress)
+
+/** Alpha of a tablet panel at [progress] of a switch it is [leaving] or switching to. */
+fun panelSwitchAlpha(leaving: Boolean, progress: Float): Float =
+    if (leaving) {
+        1f - (progress / PANEL_SWITCH_FADE_OUT_END).coerceIn(0f, 1f)
+    } else {
+        ((progress - PANEL_SWITCH_FADE_IN_START) / (1f - PANEL_SWITCH_FADE_IN_START))
+            .coerceIn(0f, 1f)
+    }
+
+interface ShadeMotion {
+    @Composable fun key(): Any?
+
+    /**
+     * Whether the shade overlays reveal and dismiss with AOSP's own transitions rather than this
+     * motion. Read after [key] has been composed.
+     */
+    fun useStockMotion(): Boolean = false
+
+    fun TransitionBuilder.shadeToQuickSettings(animateQsTilesAsShared: () -> Boolean)
+
+    fun TransitionBuilder.quickSettingsToShade(animateQsTilesAsShared: () -> Boolean)
+
+    fun TransitionBuilder.toQuickSettingsShade(durationScale: Double)
+
+    fun TransitionBuilder.fromQuickSettingsShade()
+
+    fun TransitionBuilder.toNotificationsShade(durationScale: Double, enableSharedElements: Boolean)
+
+    fun SceneTransitionsBuilder.overlaySwitchTransitions()
+
+    @Composable fun quickSettingsShadeOverscroll(): OverscrollFactory?
+}
