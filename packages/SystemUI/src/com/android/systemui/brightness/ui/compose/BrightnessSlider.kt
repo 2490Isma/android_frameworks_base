@@ -48,6 +48,8 @@ import androidx.compose.ui.res.painterResource
 import com.android.compose.theme.LocalAndroidColorScheme
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.foundation.shape.RoundedCornerShape
+import com.android.systemui.qs.panels.ui.compose.infinitegrid.qsAgslGlowBorder
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.runtime.Composable
@@ -270,7 +272,14 @@ fun BrightnessSlider(
                                 onRestrictedClick(restriction)
                             }
                         }
-                    },
+                    }
+                    .then(
+                        if (android.provider.Settings.Secure.getInt(context.contentResolver, "qs_agsl_brightness_border", 1) == 1) {
+                            Modifier.qsAgslGlowBorder(RoundedCornerShape(SliderTrackRoundedCorner))
+                        } else {
+                            Modifier
+                        }
+                    ),
             interactionSource = interactionSource,
             thumb = {
                 SliderDefaults.Thumb(

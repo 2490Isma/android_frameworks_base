@@ -1037,6 +1037,55 @@ object LiquidGlassGlyphs {
 
     @JvmStatic fun forSpec(spec: String): Int? = bySpec[spec]
 
-    fun swap(spec: String, icon: Icon): Icon =
-        forSpec(spec)?.let { Icon.Resource(it, icon.contentDescription) } ?: icon
+    private const val QS_ICON_PACK_KEY = "qs_tile_icon_pack"
+    private const val QS_ICON_ANIM_KEY = "qs_tile_icon_anim"
+
+    @JvmStatic
+    fun selectedPack(context: android.content.Context?): String =
+        context?.let {
+            android.provider.Settings.Secure.getString(it.contentResolver, QS_ICON_PACK_KEY)
+        }.orEmpty()
+
+    @JvmStatic
+    fun isIconAnimationEnabled(context: android.content.Context?): Boolean =
+        context?.let {
+            android.provider.Settings.Secure.getInt(it.contentResolver, QS_ICON_ANIM_KEY, 1) == 1
+        } ?: true
+
+    @JvmStatic
+    fun resolveDrawableRes(context: android.content.Context?, spec: String): Int? {
+        val pack = selectedPack(context)
+        if (pack.isNotEmpty() && pack != "default" && context != null) {
+            val candidates = listOf("qs_ic_${spec}_$pack", "ic_qs_${spec}_$pack", "${pack}_$spec")
+            for (name in candidates) {
+                val id = context.resources.getIdentifier(name, "drawable", context.packageName)
+                if (id != 0) return id
+            }
+        }
+        return bySpec[spec]
+    }
+
+    fun swap(spec: String, icon: Icon, context: android.content.Context? = null): Icon {
+          val resolvedContext = context ?: runCatching {
+              android.app.ActivityThread.currentApplication()?.applicationContext
+          }.getOrNull()
+          return resolveDrawableRes(resolvedContext, spec)?.let { Icon.Resource(it, icon.contentDescription) } ?: icon
+      }
+
+    @JvmStatic
+    fun animateIconView(view: android.view.View?, active: Boolean) {
+        view ?: return
+        if (!isIconAnimationEnabled(view.context)) {
+            view.scaleX = 1f
+            view.scaleY = 1f
+            return
+        }
+        val targetScale = if (active) 1.06f else 1.0f
+        view.animate()
+            .scaleX(targetScale)
+            .scaleY(targetScale)
+            .setDuration(180L)
+            .start()
+    }
+
 }

@@ -281,6 +281,55 @@ fun SmallTileContent(
     val context = LocalContext.current
     val icon = iconProvider(context)
     val animatedColor by animateColorAsState(color, tileColorSpec(), label = "QSTileIconColor")
+    val iconScaleAnim = remember { androidx.compose.animation.core.Animatable(1f) }
+    val iconRotAnim = remember { androidx.compose.animation.core.Animatable(0f) }
+    androidx.compose.runtime.LaunchedEffect(color, icon) {
+        val animOn = android.provider.Settings.Secure.getInt(context.contentResolver, "qs_tile_icon_anim", 1) == 1
+        val mode = android.provider.Settings.Secure.getInt(context.contentResolver, "qs_tile_icon_anim_mode", 0)
+        if (!animOn) {
+            iconScaleAnim.snapTo(1f)
+            iconRotAnim.snapTo(0f)
+            return@LaunchedEffect
+        }
+        when (mode) {
+            1 -> {
+                iconRotAnim.snapTo(-24f)
+                iconRotAnim.animateTo(0f, androidx.compose.animation.core.spring(dampingRatio = androidx.compose.animation.core.Spring.DampingRatioMediumBouncy))
+            }
+            2 -> {
+                iconScaleAnim.snapTo(1.26f)
+                iconScaleAnim.animateTo(0.92f, androidx.compose.animation.core.tween(110))
+                iconScaleAnim.animateTo(1.16f, androidx.compose.animation.core.tween(110))
+                iconScaleAnim.animateTo(1f, androidx.compose.animation.core.spring(dampingRatio = androidx.compose.animation.core.Spring.DampingRatioMediumBouncy))
+            }
+            else -> {
+                iconScaleAnim.snapTo(1.25f)
+                iconScaleAnim.animateTo(
+                    1f,
+                    androidx.compose.animation.core.spring(
+                        dampingRatio = androidx.compose.animation.core.Spring.DampingRatioMediumBouncy,
+                        stiffness = androidx.compose.animation.core.Spring.StiffnessMedium,
+                    ),
+                )
+            }
+        }
+    }
+    val iconBounceScale = remember { androidx.compose.animation.core.Animatable(1f) }
+    androidx.compose.runtime.LaunchedEffect(color, icon) {
+        val animOn = android.provider.Settings.Secure.getInt(context.contentResolver, "qs_tile_icon_anim", 1) == 1
+        if (animOn) {
+            iconBounceScale.snapTo(1.24f)
+            iconBounceScale.animateTo(
+                1f,
+                androidx.compose.animation.core.spring(
+                    dampingRatio = androidx.compose.animation.core.Spring.DampingRatioMediumBouncy,
+                    stiffness = androidx.compose.animation.core.Spring.StiffnessMedium,
+                ),
+            )
+        } else {
+            iconBounceScale.snapTo(1f)
+        }
+    }
     val sizeValue = size()
     val iconModifier =
         modifier
@@ -336,11 +385,11 @@ fun SmallTileContent(
             painter = painter,
             contentDescription = icon.contentDescription?.load(),
             colorFilter = ColorFilter.tint(color = animatedColor),
-            modifier = iconModifier,
+            modifier = iconModifier.then(Modifier.graphicsLayer { scaleX = iconBounceScale.value; scaleY = iconBounceScale.value }),
             contentScale = ContentScale.Crop,
         )
     } else {
-        Icon(icon = icon, tint = animatedColor, modifier = iconModifier)
+        Icon(icon = icon, tint = animatedColor, modifier = iconModifier.then(Modifier.graphicsLayer { scaleX = iconBounceScale.value; scaleY = iconBounceScale.value }))
     }
 }
 
