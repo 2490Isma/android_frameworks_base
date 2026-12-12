@@ -37,10 +37,41 @@ flag {
 }
 
 flag {
+    name: "animation_library_override_dialog_background_opacity"
+    namespace: "systemui"
+    description: "Force full opacity for the scrim used during the launch and return of translucent dialogs."
+    bug: "501298626"
+}
+
+flag {
+    name: "animation_library_shared_container"
+    namespace: "systemui"
+    description: "New component to component animator within the same window or across different ones."
+    bug: "446829778"
+}
+
+flag {
     name: "animation_library_shell_migration"
     namespace: "systemui"
     description: "Migrate from the old remote animation APIs to the new Shell RemoteTransition-based ones."
     bug: "397180418"
+}
+
+flag {
+    name: "animation_library_spring_wobble"
+    namespace: "systemui"
+    description: "Add wobbly landing functionality to spring-based animations."
+    bug: "449677047"
+}
+
+flag {
+    name: "animation_library_stable_spring_pivot"
+    namespace: "systemui"
+    description: "Stabilizing the animation pivot and avoiding its update during spring animations so that dynamic end state updates do not cause coordinate jumps."
+    bug: "541072835"
+    metadata {
+        purpose: PURPOSE_BUGFIX
+    }
 }
 
 flag {
@@ -259,6 +290,13 @@ flag {
 }
 
 flag {
+    name: "depth_controller_cleanup"
+    namespace: "systemui"
+    description: "Guards the cleanup of NotificationShadeDepthController and moving its logic to SceneTransitionBlurViewModel"
+    bug: "512245241"
+}
+
+flag {
     name: "delete_after_scroll_capture"
     namespace: "systemui"
     description: "Delete original screenshot if scroll capture output is saved."
@@ -415,13 +453,6 @@ flag {
    namespace: "systemui"
    description: "Enables the growth framework for desktop."
    bug: "416287338"
-}
-
-flag {
-    name: "enable_dialog_spring_animation"
-    namespace: "systemui"
-    description: "Adding Spring Animation to dialog"
-    bug: "446828194"
 }
 
 flag {
@@ -627,16 +658,6 @@ flag {
 }
 
 flag {
-    name: "fix_dialog_anim_collapse_flicker"
-    namespace: "systemui"
-    description: "Fix a flicker in bluetooth tile when it is tapping during dialog collapse animation"
-    bug: "450208234"
-    metadata {
-       purpose: PURPOSE_BUGFIX
-    }
-}
-
-flag {
     name: "fix_notes_role_in_freeform"
     namespace: "note"
     description: "Fix issues related to notes role under the freeform environment."
@@ -665,27 +686,10 @@ flag {
 }
 
 flag {
-    name: "gesture_between_hub_and_lockscreen_motion"
-    namespace: "systemui"
-    description: "Motion update when gestures into and out of glanceable hub from lockscreen."
-    bug: "404535174"
-    metadata {
-      purpose: PURPOSE_BUGFIX
-    }
-}
-
-flag {
   name: "glanceable_hub_allow_keyguard_when_dreaming"
   namespace: "systemui"
   description: "Allows users to exit dream to keyguard with glanceable hub enabled"
   bug: "343505271"
-}
-
-flag {
-  name: "glanceable_hub_blurred_background"
-  namespace: "systemui"
-  description: "Allow blurred background on glanceable hub"
-  bug: "389788272"
 }
 
 flag {
@@ -940,6 +944,26 @@ flag {
 }
 
 flag {
+    name: "lockscreen_blur_throttling"
+    namespace: "systemui"
+    description: "Throttle blur fps on the lockscreen"
+    bug: "530345246"
+    metadata {
+         purpose: PURPOSE_BUGFIX
+    }
+}
+
+flag {
+    name: "lockscreen_gone_visibility_race_fix"
+    namespace: "systemui"
+    description: "Fixes race condition where lockscreen visibility is prematurely set to false during Lockscreen -> Gone transition."
+    bug: "500699756"
+    metadata {
+         purpose: PURPOSE_BUGFIX
+    }
+}
+
+flag {
   name: "low_light_clock_dream"
   namespace: "systemui"
   description: "Enables low light clock dream experience on mobile phones"
@@ -1074,16 +1098,6 @@ flag {
     namespace: "systemui"
     description: "Switches to the new volume panel (without Slices)."
     bug: "202262476"
-}
-
-flag {
-    name: "no_shade_blur_on_dream_start"
-    namespace: "systemui"
-    description: "Suppress shade blur when starting dream"
-    bug: "422835977"
-    metadata {
-      purpose: PURPOSE_BUGFIX
-    }
 }
 
 flag {
@@ -1251,16 +1265,6 @@ flag {
     namespace: "systemui"
     description: "Ensure the status bar applies an opaque background in specific contexts, such as the maximized window state"
     bug: "479261500"
-}
-
-flag {
-    name: "optimize_flow_map_operators"
-    namespace: "systemui"
-    description: "Use map instead of mapLatest for non-suspend flow transformations"
-    bug: "466952109"
-    metadata {
-        purpose: PURPOSE_BUGFIX
-    }
 }
 
 flag {
@@ -1600,16 +1604,6 @@ flag {
   namespace: "systemui"
   description: "Enables custom actions for sounddose notifications"
   bug: "345227709"
-}
-
-flag {
-    name: "spatial_model_bouncer_pushback"
-    namespace: "systemui"
-    description: "Implement the depth push scaling effect in and out of the bouncer."
-    bug: "404243461"
-    metadata {
-        purpose: PURPOSE_BUGFIX
-    }
 }
 
 flag {
