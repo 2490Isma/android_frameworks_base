@@ -123,8 +123,8 @@ constructor(
     override val wallpaperInfo: StateFlow<WallpaperInfo?> = getWallpaperInfo(FLAG_SYSTEM)
     override val lockscreenWallpaperInfo: StateFlow<WallpaperInfo?> = getWallpaperInfo(FLAG_LOCK)
     override val isWallpaperZoomEnabled: Boolean =
-        if (Flags.wallpaperZoomEnabledConfig()) {
-            context.resources.getBoolean(SysUIR.bool.config_wallpaperZoomEnabled)
+        if (false) {
+            true
         } else {
             true
         }

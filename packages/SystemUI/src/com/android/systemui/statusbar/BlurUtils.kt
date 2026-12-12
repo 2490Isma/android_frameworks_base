@@ -207,7 +207,7 @@ constructor(
         updateTransactionApplier(viewRootImpl)
         val throttle =
             SurfaceControl.Transaction()
-                .setBlurThrottlingTargetFps(viewRootImpl.surfaceControl, if (throttled) 30 else 0)
+                // .setBlurThrottlingTargetFps(viewRootImpl.surfaceControl, if (throttled) 30 else 0)
         val builder =
             SyncRtSurfaceTransactionApplier.SurfaceParams.Builder(viewRootImpl.surfaceControl)
                 .withMergeTransaction(throttle)
