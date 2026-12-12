@@ -984,20 +984,55 @@ constructor(
                     scaleFactor = 1f
                 }
 
-                surfaceBehindMatrix.setTranslate(
-                    surface.endState.bounds.left,
-                    surface.endState.bounds.top +
-                        if (handingOffClock) 0f
-                        else surfaceHeight * SURFACE_BEHIND_START_TRANSLATION_Y * (1f - amount),
-                )
+                val unlockStyle =
+                    android.provider.Settings.System.getIntForUser(
+                        keyguardViewController.viewRootImpl.view.context.contentResolver,
+                        "penguin_unlock_animation",
+                        0,
+                        android.os.UserHandle.USER_CURRENT,
+                    )
+                val clamped = MathUtils.clamp(amount, 0f, 1f)
+                val cx = keyguardViewController.viewRootImpl.width / 2f
+                val cy = surfaceHeight / 2f
 
-                // Scale up from a point at the center-bottom of the surface.
-                surfaceBehindMatrix.postScale(
-                    scaleFactor,
-                    scaleFactor,
-                    keyguardViewController.viewRootImpl.width / 2f,
-                    surfaceHeight * SURFACE_BEHIND_SCALE_PIVOT_Y,
-                )
+                when {
+                    handingOffClock || unlockStyle == 0 -> {
+                        surfaceBehindMatrix.setTranslate(
+                            surface.endState.bounds.left,
+                            surface.endState.bounds.top +
+                                if (handingOffClock) 0f
+                                else surfaceHeight * SURFACE_BEHIND_START_TRANSLATION_Y * (1f - amount),
+                        )
+                        surfaceBehindMatrix.postScale(
+                            scaleFactor,
+                            scaleFactor,
+                            cx,
+                            surfaceHeight * SURFACE_BEHIND_SCALE_PIVOT_Y,
+                        )
+                    }
+                    unlockStyle == 1 -> { // Spring Zoom
+                        val s = 0.84f + 0.16f * clamped
+                        surfaceBehindMatrix.setTranslate(surface.endState.bounds.left, surface.endState.bounds.top)
+                        surfaceBehindMatrix.postScale(s, s, cx, cy)
+                    }
+                    unlockStyle == 2 -> { // Slide Up
+                        surfaceBehindMatrix.setTranslate(
+                            surface.endState.bounds.left,
+                            surface.endState.bounds.top + surfaceHeight * 0.22f * (1f - clamped),
+                        )
+                    }
+                    unlockStyle == 3 -> { // Zoom Out (Depth)
+                        val s = 1.14f - 0.14f * clamped
+                        surfaceBehindMatrix.setTranslate(surface.endState.bounds.left, surface.endState.bounds.top)
+                        surfaceBehindMatrix.postScale(s, s, cx, cy)
+                    }
+                    else -> { // 4: Tilt + Scale
+                        val s = 0.88f + 0.12f * clamped
+                        surfaceBehindMatrix.setTranslate(surface.endState.bounds.left, surface.endState.bounds.top)
+                        surfaceBehindMatrix.postRotate((1f - clamped) * -4.5f, cx, cy)
+                        surfaceBehindMatrix.postScale(s, s, cx, cy)
+                    }
+                }
 
                 // SyncRtSurfaceTransactionApplier cannot apply transaction when the target view is
                 // unable to draw

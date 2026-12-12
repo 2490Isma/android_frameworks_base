@@ -2329,7 +2329,9 @@ final class DisplayPowerController implements AutomaticBrightnessController.Call
                             ? ColorFade.MODE_FADE : ColorFade.MODE_COOL_DOWN)
                     && mPowerState.getScreenState() != Display.STATE_OFF) {
                 // Perform the screen off animation.
-                mColorFadeOffAnimator.start();
+                int spd = Settings.System.getIntForUser(mContext.getContentResolver(), "penguin_screen_off_speed", 0, UserHandle.USER_CURRENT);
+                    mColorFadeOffAnimator.setDuration(spd == 1 ? 240 : (spd == 2 ? 650 : COLOR_FADE_OFF_ANIMATION_DURATION_MILLIS));
+                    mColorFadeOffAnimator.start();
             } else {
                 // Skip the screen off animation and add a black surface to hide the
                 // contents of the screen.

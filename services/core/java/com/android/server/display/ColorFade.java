@@ -19,6 +19,8 @@ package com.android.server.display;
 import static com.android.internal.policy.TransitionAnimation.hasProtectedContent;
 
 import android.content.Context;
+import android.os.UserHandle;
+import android.provider.Settings;
 import android.graphics.BLASTBufferQueue;
 import android.graphics.PixelFormat;
 import android.graphics.SurfaceTexture;
@@ -90,6 +92,9 @@ final class ColorFade {
     private boolean mPrepared;
     private boolean mCreatedResources;
     private int mMode;
+    private int mAnimStyleLoc;
+    private int mLevelLoc;
+    private int mAnimStyle;
 
     private final DisplayManagerInternal mDisplayManagerInternal;
     private int mDisplayLayerStack; // layer stack associated with primary display
@@ -163,7 +168,8 @@ final class ColorFade {
             Slog.d(TAG, "prepare: mode=" + mode);
         }
 
-        mMode = mode;
+        mAnimStyle = Settings.System.getIntForUser(context.getContentResolver(), "penguin_screen_off_animation", 0, UserHandle.USER_CURRENT);
+        mMode = (mAnimStyle > 0 && mode == MODE_FADE) ? MODE_COOL_DOWN : mode;
 
         DisplayInfo displayInfo = mDisplayManagerInternal.getDisplayInfo(mDisplayId);
         if (displayInfo == null) {
@@ -296,6 +302,8 @@ final class ColorFade {
 
         mOpacityLoc = GLES20.glGetUniformLocation(mProgram, "opacity");
         mGammaLoc = GLES20.glGetUniformLocation(mProgram, "gamma");
+        mAnimStyleLoc = GLES20.glGetUniformLocation(mProgram, "animStyle");
+        mLevelLoc = GLES20.glGetUniformLocation(mProgram, "level");
         mTexUnitLoc = GLES20.glGetUniformLocation(mProgram, "texUnit");
 
         GLES20.glUseProgram(mProgram);
@@ -471,7 +479,7 @@ final class ColorFade {
             double sign = cos < 0 ? -1 : 1;
             float opacity = (float) -Math.pow(one_minus_level, 2) + 1;
             float gamma = (float) ((0.5d * sign * Math.pow(cos, 2) + 0.5d) * 0.9d + 0.1d);
-            drawFaded(opacity, 1.f / gamma);
+            drawFaded(opacity, 1.f / gamma, level);
             if (checkGlErrors("drawFrame")) {
                 return false;
             }
@@ -483,7 +491,7 @@ final class ColorFade {
         return showSurface(1.0f);
     }
 
-    private void drawFaded(float opacity, float gamma) {
+    private void drawFaded(float opacity, float gamma, float level) {
         if (DEBUG) {
             Slog.d(TAG, "drawFaded: opacity=" + opacity + ", gamma=" + gamma);
         }
@@ -495,6 +503,8 @@ final class ColorFade {
         GLES20.glUniformMatrix4fv(mTexMatrixLoc, 1, false, mTexMatrix, 0);
         GLES20.glUniform1f(mOpacityLoc, opacity);
         GLES20.glUniform1f(mGammaLoc, gamma);
+        GLES20.glUniform1i(mAnimStyleLoc, mAnimStyle);
+        GLES20.glUniform1f(mLevelLoc, level);
 
         // Use textures
         GLES20.glActiveTexture(GLES20.GL_TEXTURE0);
