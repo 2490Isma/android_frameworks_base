@@ -17,6 +17,7 @@
 package com.android.systemui.haptics.msdl.qs
 
 import android.content.ComponentName
+import android.util.Log
 import android.view.ViewGroup
 import com.android.systemui.animation.ActivityTransitionAnimator
 import com.android.systemui.animation.DialogCuj
@@ -116,27 +117,29 @@ fun Expandable.withStateAwareness(
     onActivityLaunchTransitionStart: () -> Unit,
     onActivityLaunchTransitionEnd: () -> Unit,
 ): Expandable {
+    Log.d("ACUL", "withStateAwareness expandable=$this")
     val delegate = this
     return if (TransitionAnimator.dynamicTargetResolutionEnabled()) {
         /*
-         * Create an object that implements a live, wrapping of the delegate's set when it is accessed.
+         * Create an object that implements a live, wrapping of the delegate's set when it is
+         * accessed.
          *
          * Instead of creating a static copy, this uses a **Lazy Proxy pattern**. It wraps the
          * underlying transition sources dynamically as they are accessed, ensuring that
          * any sources added to the original [Expandable] later are automatically intercepted.
          */
         val liveWrappingSet =
-            object : AbstractMutableSet<TransitionSource>() {
+            object : AbstractSet<TransitionSource>() {
                 // This is the original set that we will be proxying.
                 private val originalSet = delegate.transitionSources
 
                 override val size: Int
                     get() = originalSet.size
 
-                override fun iterator(): MutableIterator<TransitionSource> {
+                override fun iterator(): Iterator<TransitionSource> {
                     val originalIterator = originalSet.iterator()
 
-                    return object : MutableIterator<TransitionSource> {
+                    return object : Iterator<TransitionSource> {
                         override fun hasNext(): Boolean = originalIterator.hasNext()
 
                         override fun next(): TransitionSource {
@@ -149,22 +152,13 @@ fun Expandable.withStateAwareness(
                                 onActivityLaunchTransitionEnd,
                             )
                         }
-
-                        override fun remove() {
-                            // Delegate the remove operation directly to the original iterator.
-                            originalIterator.remove()
-                        }
                     }
                 }
-
-                // Mutations should happen on the source set directly.
-                override fun add(element: TransitionSource): Boolean {
-                    throw UnsupportedOperationException(
-                        "Cannot add to a state-aware expandable view. Mutate the original."
-                    )
-                }
             }
-        Expandable(liveWrappingSet)
+        object : Expandable by delegate {
+            override val transitionSources: Set<TransitionSource>
+                get() = liveWrappingSet
+        }
     } else {
         val transitionSources =
             delegate.transitionSources.mapTo(mutableSetOf()) { source ->
@@ -175,6 +169,9 @@ fun Expandable.withStateAwareness(
                     onActivityLaunchTransitionEnd,
                 )
             }
-        Expandable(transitionSources)
+        object : Expandable by delegate {
+            override val transitionSources: Set<TransitionSource>
+                get() = transitionSources
+        }
     }
 }

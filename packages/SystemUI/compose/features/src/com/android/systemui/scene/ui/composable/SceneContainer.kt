@@ -68,8 +68,10 @@ import com.android.systemui.lifecycle.rememberActivated
 import com.android.systemui.lifecycle.rememberViewModel
 import com.android.systemui.qs.shared.style.liquidGlassEnabled
 import com.android.systemui.ribbon.ui.composable.BottomRightCornerRibbon
+import com.android.systemui.scene.shared.flag.DepthControllerCleanupFlag
 import com.android.systemui.scene.shared.model.Overlays
 import com.android.systemui.scene.shared.model.SceneDataSourceDelegator
+import com.android.systemui.scene.shared.model.Scenes
 import com.android.systemui.scene.ui.view.SceneJankMonitor
 import com.android.systemui.scene.ui.view.SceneTransitionLatencyMonitor
 import com.android.systemui.scene.ui.viewmodel.SceneContainerViewModel
@@ -246,12 +248,10 @@ private fun InternalSceneContainer(
         }
     }
 
-    ObserveReads {
-        val transitionState = state.transitionState
-        viewModel.blurViewModel.requestWindowBackgroundBlur(
-            transitionState,
-            (transitionState as? TransitionState.Transition)?.progress ?: 1f,
-        )
+    if (DepthControllerCleanupFlag.isEnabled) {
+        WindowBackgroundBlur(viewModel.blurViewModel, state)
+    } else {
+        ObserveReads { viewModel.blurViewModel.requestWindowBackgroundBlur(state.transitionState) }
     }
 
     val hasAnyEnabledBackHandler =
@@ -308,6 +308,16 @@ private fun InternalSceneContainer(
 
     val verticalOverlayEffectFactory =
         remember(overlayEffectFactory) { VerticalOnlyOverscrollFactory(overlayEffectFactory) }
+    val shadeSceneEffectFactory =
+        remember(offsetOverscrollEffectFactory, state) {
+            NoFlingBounceOverscrollFactory(offsetOverscrollEffectFactory) {
+                // Expanding the quick tiles into Quick Settings keeps the stock bounce.
+                state.currentTransition?.isTransitioning(
+                    from = Scenes.Shade,
+                    to = Scenes.QuickSettings,
+                ) == true
+            }
+        }
     val verticalQuickSettingsOverscroll =
         remember(quickSettingsShadeOverscroll) {
             quickSettingsShadeOverscroll?.let { VerticalOnlyOverscrollFactory(it) }
@@ -343,7 +353,12 @@ private fun InternalSceneContainer(
                 scene(
                     key = sceneKey,
                     userActions = userActionsByContentKey.getOrDefault(sceneKey, emptyMap()),
-                    effectFactory = offsetOverscrollEffectFactory,
+                    effectFactory =
+                        if (sceneKey == Scenes.Shade || sceneKey == Scenes.QuickSettings) {
+                            shadeSceneEffectFactory
+                        } else {
+                            offsetOverscrollEffectFactory
+                        },
                     alwaysCompose = scene.alwaysCompose,
                 ) {
                     // Activate the scene.
@@ -409,8 +424,57 @@ object SceneContainerDefaults {
 }
 
 /**
- * Overlays only overscroll vertically. A sideways switch between the shade panels ends with the
- * swipe's left-over velocity, which would otherwise push the panel aside after it has settled.
+ * Shade scenes keep the drag overscroll but drop a fling's left-over velocity, so the panel does
+ * not bounce after opening.
+ */
+private class NoFlingBounceOverscrollFactory(
+    private val delegate: OverscrollFactory,
+    private val allowBounce: () -> Boolean,
+) : OverscrollFactory {
+    override fun createOverscrollEffect(): OverscrollEffect =
+        NoFlingBounceOverscrollEffect(delegate.createOverscrollEffect(), allowBounce)
+
+    override fun equals(other: Any?): Boolean =
+        other is NoFlingBounceOverscrollFactory && other.delegate == delegate
+
+    override fun hashCode(): Int = delegate.hashCode()
+}
+
+private class NoFlingBounceOverscrollEffect(
+    private val effect: OverscrollEffect,
+    private val allowBounce: () -> Boolean,
+) : OverscrollEffect {
+    override val isInProgress: Boolean
+        get() = effect.isInProgress
+
+    override val node: DelegatableNode
+        get() = effect.node
+
+    override fun applyToScroll(
+        delta: Offset,
+        source: NestedScrollSource,
+        performScroll: (Offset) -> Offset,
+    ): Offset = effect.applyToScroll(delta, source, performScroll)
+
+    override suspend fun applyToFling(
+        velocity: Velocity,
+        performFling: suspend (Velocity) -> Velocity,
+    ) {
+        if (allowBounce()) {
+            effect.applyToFling(velocity, performFling)
+            return
+        }
+        // The overscroll effect bounces with what performFling reports as not consumed; report
+        // the whole fling as consumed so the panel settles where it lands.
+        effect.applyToFling(velocity) { available ->
+            performFling(available)
+            available
+        }
+    }
+}
+
+/**
+ * Overlays only overscroll vertically, so a sideways panel switch does not push the panel aside.
  */
 private class VerticalOnlyOverscrollFactory(private val delegate: OverscrollFactory) :
     OverscrollFactory {
