@@ -21,6 +21,16 @@ import android.transition.TransitionManager
 import android.transition.TransitionSet
 import android.view.View.INVISIBLE
 import android.view.ViewGroup
+import android.graphics.Canvas
+import android.graphics.ColorFilter
+import android.graphics.PixelFormat
+import android.graphics.Rect
+import android.graphics.drawable.Drawable
+import android.os.SystemClock
+import android.view.Display
+import android.view.View
+import com.android.systemui.qs.panels.ui.compose.infinitegrid.drawClockBorderAgsl
+import java.util.WeakHashMap
 import androidx.annotation.VisibleForTesting
 import androidx.constraintlayout.helper.widget.Layer
 import androidx.constraintlayout.widget.ConstraintLayout
@@ -236,10 +246,11 @@ object KeyguardClockViewBinder {
     ) {
         lastClock?.run {
             smallClock.layout.views.forEach {
+                detachClockBorderOverlay(it)
                 burnInLayer?.removeView(it)
                 rootView.removeView(it)
             }
-            largeClock.layout.views.forEach { rootView.removeView(it) }
+            largeClock.layout.views.forEach { detachClockBorderOverlay(it); rootView.removeView(it) }
         }
     }
 
@@ -253,12 +264,14 @@ object KeyguardClockViewBinder {
                     (it.parent as ViewGroup).removeView(it)
                 }
                 rootView.addView(it).apply { it.visibility = INVISIBLE }
+                attachClockBorderOverlay(it)
             }
             clock.largeClock.layout.views.forEach {
                 if (it.parent != null) {
                     (it.parent as ViewGroup).removeView(it)
                 }
                 rootView.addView(it).apply { it.visibility = INVISIBLE }
+                attachClockBorderOverlay(it)
             }
         }
     }
@@ -276,5 +289,60 @@ object KeyguardClockViewBinder {
                 ?: run { TransitionManager.beginDelayedTransition(rootView, defaultTransition) }
         }
         constraintSet.applyTo(rootView)
+    }
+
+    private val clockBorderOverlays = WeakHashMap<View, Drawable>()
+
+    private fun attachClockBorderOverlay(view: View) {
+        if (clockBorderOverlays.containsKey(view)) return
+        val drawable = ClockBorderAgslDrawable(view)
+        clockBorderOverlays[view] = drawable
+        view.overlay.add(drawable)
+    }
+
+    private fun detachClockBorderOverlay(view: View) {
+        clockBorderOverlays.remove(view)?.let { view.overlay.remove(it) }
+    }
+
+    private class ClockBorderAgslDrawable(
+        private val targetView: View,
+    ) : Drawable() {
+        private val drawBounds = Rect()
+        private var lastFrameMs = 0L
+
+        override fun draw(canvas: Canvas) {
+            val w = targetView.width
+            val h = targetView.height
+            if (w <= 0 || h <= 0) return
+            drawBounds.set(0, 0, w, h)
+
+            val displayState = targetView.display?.state
+            val isDozing =
+                displayState == Display.STATE_DOZE ||
+                    displayState == Display.STATE_DOZE_SUSPEND
+
+            drawClockBorderAgsl(
+                context = targetView.context,
+                canvas = canvas,
+                bounds = drawBounds,
+                radii = null,
+                isDozing = isDozing,
+                burnInSafe = true,
+            )
+
+            // En AOD queda estático (OLED-safe); en Lockscreen activo limita a ~30fps
+            if (!isDozing && targetView.isAttachedToWindow && targetView.isShown) {
+                val now = SystemClock.uptimeMillis()
+                if (now - lastFrameMs >= 33L) {
+                    lastFrameMs = now
+                    targetView.postOnAnimation { invalidateSelf() }
+                }
+            }
+        }
+
+        override fun setAlpha(alpha: Int) {}
+        override fun setColorFilter(colorFilter: ColorFilter?) {}
+        @Deprecated("Deprecated in Java")
+        override fun getOpacity(): Int = PixelFormat.TRANSLUCENT
     }
 }
