@@ -222,3 +222,78 @@ fun drawNotificationAgslBorder(
     canvas.drawPath(notifPath, notifPaint)
     view.postInvalidateOnAnimation()
 }
+
+fun drawClockBorderAgsl(
+    context: android.content.Context,
+    canvas: android.graphics.Canvas,
+    bounds: android.graphics.Rect?,
+    radii: FloatArray?,
+    isDozing: Boolean,
+    burnInSafe: Boolean = true,
+) {
+    if (bounds == null) return
+    val resolver = context.contentResolver
+    if (android.provider.Settings.Secure.getInt(resolver, QS_AGSL_KEY, 1) != 1) return
+    if (isDozing && burnInSafe && android.provider.Settings.Secure.getInt(resolver, "penguin_aod_border", 0) != 1) {
+        return
+    }
+
+    val w = bounds.width().toFloat()
+    val h = bounds.height().toFloat()
+    if (w <= 0f || h <= 0f) return
+
+    val style = android.provider.Settings.Secure.getInt(resolver, QS_AGSL_STYLE_KEY, 0)
+    val shader = notifShader ?: android.graphics.RuntimeShader(QS_MULTI_BORDER_AGSL).also { notifShader = it }
+    val periodMs = if (isDozing) 12000L else 3200L
+    val t = ((android.os.SystemClock.uptimeMillis() % periodMs) / (periodMs / 2f))
+
+    val c1 = context.getColor(android.R.color.system_accent1_200)
+    val c2 = context.getColor(android.R.color.system_accent3_200)
+    val c3 = context.getColor(android.R.color.system_accent2_200)
+
+    shader.setFloatUniform("uRes", w, h)
+    shader.setFloatUniform("uTime", t)
+    shader.setFloatUniform("uStyle", style.toFloat())
+    shader.setFloatUniform(
+        "uC1",
+        android.graphics.Color.red(c1) / 255f,
+        android.graphics.Color.green(c1) / 255f,
+        android.graphics.Color.blue(c1) / 255f,
+    )
+    shader.setFloatUniform(
+        "uC2",
+        android.graphics.Color.red(c2) / 255f,
+        android.graphics.Color.green(c2) / 255f,
+        android.graphics.Color.blue(c2) / 255f,
+    )
+    shader.setFloatUniform(
+        "uC3",
+        android.graphics.Color.red(c3) / 255f,
+        android.graphics.Color.green(c3) / 255f,
+        android.graphics.Color.blue(c3) / 255f,
+    )
+
+    val density = context.resources.displayMetrics.density
+    val stroke = if (isDozing) 1.25f * density else 2.5f * density
+    val rect = android.graphics.RectF(
+        bounds.left + stroke / 2f,
+        bounds.top + stroke / 2f,
+        bounds.right - stroke / 2f,
+        bounds.bottom - stroke / 2f,
+    )
+    val path = android.graphics.Path().apply {
+        if (radii != null && radii.size == 8) {
+            addRoundRect(rect, radii, android.graphics.Path.Direction.CW)
+        } else {
+            val r = rect.height() / 2f
+            addRoundRect(rect, r, r, android.graphics.Path.Direction.CW)
+        }
+    }
+
+    val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
+    paint.style = android.graphics.Paint.Style.STROKE
+    paint.strokeWidth = stroke
+    paint.shader = shader
+    paint.alpha = if (isDozing) 64 else 255
+    canvas.drawPath(path, paint)
+}
