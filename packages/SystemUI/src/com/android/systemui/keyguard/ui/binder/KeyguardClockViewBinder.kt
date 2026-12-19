@@ -296,6 +296,17 @@ object KeyguardClockViewBinder {
     private fun attachClockBorderOverlay(view: View) {
         if (clockBorderOverlays.containsKey(view)) return
         val drawable = ClockBorderAgslDrawable(view)
+        if (view.width > 0 && view.height > 0) {
+            drawable.setBounds(0, 0, view.width, view.height)
+        }
+        view.addOnLayoutChangeListener { _, left, top, right, bottom, _, _, _, _ ->
+            val w = right - left
+            val h = bottom - top
+            if (w > 0 && h > 0) {
+                drawable.setBounds(0, 0, w, h)
+                drawable.invalidateSelf()
+            }
+        }
         clockBorderOverlays[view] = drawable
         view.overlay.add(drawable)
     }
@@ -315,6 +326,9 @@ object KeyguardClockViewBinder {
             val h = targetView.height
             if (w <= 0 || h <= 0) return
             drawBounds.set(0, 0, w, h)
+            if (bounds != drawBounds) {
+                setBounds(0, 0, w, h)
+            }
 
             val displayState = targetView.display?.state
             val isDozing =

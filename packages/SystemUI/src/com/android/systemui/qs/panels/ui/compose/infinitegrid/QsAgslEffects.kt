@@ -223,6 +223,11 @@ fun drawNotificationAgslBorder(
     view.postInvalidateOnAnimation()
 }
 
+private var cachedClockSettingsTime = 0L
+private var cachedClockAgslEnabled = true
+private var cachedClockAodEnabled = false
+private var cachedClockAgslStyle = 0
+
 fun drawClockBorderAgsl(
     context: android.content.Context,
     canvas: android.graphics.Canvas,
@@ -232,17 +237,22 @@ fun drawClockBorderAgsl(
     burnInSafe: Boolean = true,
 ) {
     if (bounds == null) return
-    val resolver = context.contentResolver
-    if (android.provider.Settings.Secure.getInt(resolver, QS_AGSL_KEY, 1) != 1) return
-    if (isDozing && burnInSafe && android.provider.Settings.Secure.getInt(resolver, "penguin_aod_border", 0) != 1) {
-        return
+    val nowMs = android.os.SystemClock.uptimeMillis()
+    if (nowMs - cachedClockSettingsTime >= 1500L) {
+        val resolver = context.contentResolver
+        cachedClockAgslEnabled = android.provider.Settings.Secure.getInt(resolver, QS_AGSL_KEY, 1) == 1
+        cachedClockAodEnabled = android.provider.Settings.Secure.getInt(resolver, "penguin_aod_border", 0) == 1
+        cachedClockAgslStyle = android.provider.Settings.Secure.getInt(resolver, QS_AGSL_STYLE_KEY, 0)
+        cachedClockSettingsTime = nowMs
     }
+    if (!cachedClockAgslEnabled) return
+    if (isDozing && burnInSafe && !cachedClockAodEnabled) return
 
     val w = bounds.width().toFloat()
     val h = bounds.height().toFloat()
     if (w <= 0f || h <= 0f) return
 
-    val style = android.provider.Settings.Secure.getInt(resolver, QS_AGSL_STYLE_KEY, 0)
+    val style = cachedClockAgslStyle
     val shader = notifShader ?: android.graphics.RuntimeShader(QS_MULTI_BORDER_AGSL).also { notifShader = it }
     val periodMs = if (isDozing) 12000L else 3200L
     val t = ((android.os.SystemClock.uptimeMillis() % periodMs) / (periodMs / 2f))
